@@ -7,10 +7,14 @@ import type {
   ThemePalette,
   PaletteColor,
 } from '../../core/types.js';
-import { svgRoot, svgStyle } from '../../core/svg.js';
-import { computeStats } from '../../core/stats.js';
-import { registerTheme } from '../registry.js';
-import { contributionGrid, enrichGridCells100, renderTitle, renderStatsBar } from '../shared.js';
+import { formatNumber, svgRoot, svgStyle } from '../../core/svg.js';
+import {
+  contributionGrid,
+  enrichGridCells100,
+  renderTitle,
+  renderSubtitle,
+  renderStatsBar,
+} from '../shared.js';
 import { getSeasonalPalette100 } from './palette.js';
 import { renderSeasonalTerrainBlocks, getIsoCells } from './blocks.js';
 import {
@@ -44,14 +48,18 @@ const terrainTheme: Theme = {
   displayName: 'Terrain',
   description: 'Your contributions build a living world — more code, richer civilization',
   render(data: ContributionData, options: ThemeOptions): ThemeOutput {
-    const stats = computeStats(data.weeks);
-    const dataWithStats: ContributionData = { ...data, stats };
     return {
-      dark: renderMode(dataWithStats, options, 'dark'),
-      light: renderMode(dataWithStats, options, 'light'),
+      dark: renderMode(data, options, 'dark'),
+      light: renderMode(data, options, 'light'),
     };
   },
 };
+
+const REDUCED_MOTION_CSS = `
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  animate, animateMotion, animateTransform { display: none; }
+}`;
 
 // ── Mode Renderer ────────────────────────────────────────────
 
@@ -79,9 +87,10 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
   const seed = hash(data.username + mode);
   const variantSeed = hash(data.username + String(data.year));
 
-  // Build per-week seasonal palette array (52 weeks)
+  const weekCount = Math.max(52, data.weeks.length);
+
   const weekPalettes: TerrainPalette100[] = [];
-  for (let w = 0; w < 52; w++) {
+  for (let w = 0; w < weekCount; w++) {
     weekPalettes.push(getSeasonalPalette100(mode, w, seasonRotation));
   }
 
@@ -105,7 +114,7 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
   const isoCells = getIsoCells(cells100, palette, originX, originY);
 
   // Generate biome overlay (rivers, ponds, forests) with offset seed
-  const biomeMap = generateBiomeMap(52, 7, seed + 7919);
+  const biomeMap = generateBiomeMap(weekCount, 7, seed + 7919);
 
   // Select epic buildings (before regular assets so we can exclude their cells)
   const epicSeed = hash(data.username + 'epic' + String(data.year));
@@ -120,7 +129,7 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
   const terrainCSS = renderTerrainCSS(isoCells, biomeMap);
   const assetCSS = renderAssetCSS();
   const epicCSS = renderEpicCSS();
-  const css = terrainCSS + '\n' + assetCSS + '\n' + epicCSS;
+  const css = terrainCSS + '\n' + assetCSS + '\n' + epicCSS + '\n' + REDUCED_MOTION_CSS;
 
   const isDark = mode === 'dark';
   const celestials = renderCelestials(seed, palette, isDark);
@@ -164,12 +173,10 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
   // Build ThemePalette bridge for shared utilities
   // Sample 5 anchor levels across the 100-level range
   const anchorLevels = [0, 20, 45, 70, 95];
-  const levelColors = anchorLevels.map(
-    (l): PaletteColor => ({
-      hex: palette.getElevation(l).top,
-      opacity: l === 0 ? 0.5 : 1,
-    }),
-  ) as [PaletteColor, PaletteColor, PaletteColor, PaletteColor, PaletteColor];
+  const levelColors = anchorLevels.map((l): PaletteColor => ({
+    hex: palette.getElevation(l).top,
+    opacity: l === 0 ? 0.5 : 1,
+  })) as [PaletteColor, PaletteColor, PaletteColor, PaletteColor, PaletteColor];
 
   const themePalette: ThemePalette = {
     text: palette.text,
@@ -178,6 +185,7 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
   };
 
   const title = renderTitle(options.title, themePalette);
+  const subtitle = renderSubtitle(data.stats, epicPlaced.length, themePalette);
   const statsBar = renderStatsBar(data.stats, themePalette);
 
   // Epic glow gradient definitions
@@ -199,13 +207,34 @@ function renderMode(data: ContributionData, options: ThemeOptions, mode: ColorMo
     fallingLeaves,
     overlays,
     title,
+    subtitle,
     statsBar,
   ].join('\n');
 
-  return svgRoot({ width: options.width, height: options.height }, content);
+  const tierCounts = epicPlaced.reduce<Record<string, number>>((counts, epic) => {
+    counts[epic.tier] = (counts[epic.tier] ?? 0) + 1;
+    return counts;
+  }, {});
+  const wonderDescription = Object.entries(tierCounts)
+    .map(([tier, count]) => `${count} ${tier}`)
+    .join(', ');
+  const dateDescription =
+    data.stats.fromDate && data.stats.toDate
+      ? `from ${data.stats.fromDate} to ${data.stats.toDate}`
+      : 'for the available contribution range';
+  const description = [
+    `Isometric contribution terrain for @${data.username} ${dateDescription}.`,
+    `${formatNumber(data.stats.total)} contributions across ${formatNumber(data.stats.activeDays)} active days.`,
+    data.stats.busiestMonth ? `Busiest month: ${data.stats.busiestMonth}.` : '',
+    wonderDescription ? `Wonders discovered: ${wonderDescription}.` : 'No rare wonders discovered.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return svgRoot({ width: options.width, height: options.height }, content, {
+    title: options.title,
+    description,
+  });
 }
 
-// ── Registration ─────────────────────────────────────────────
-
-registerTheme(terrainTheme);
 export { terrainTheme };

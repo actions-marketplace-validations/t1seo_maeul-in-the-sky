@@ -36,6 +36,10 @@ describe('registerTheme', () => {
 });
 
 describe('getTheme', () => {
+  it('provides the built-in terrain theme without side-effect imports', () => {
+    expect(getTheme('terrain')?.name).toBe('terrain');
+  });
+
   it('should return a registered theme', () => {
     const theme = createMockTheme('get-test');
     registerTheme(theme);
@@ -71,7 +75,16 @@ describe('getTheme', () => {
     const output = result?.render(
       {
         weeks: [],
-        stats: { total: 0, longestStreak: 0, currentStreak: 0, mostActiveDay: 'Monday' },
+        stats: {
+          total: 0,
+          longestStreak: 0,
+          currentStreak: 0,
+          mostActiveDay: 'Monday',
+          activeDays: 0,
+          busiestMonth: '',
+          fromDate: '',
+          toDate: '',
+        },
         year: 2024,
         username: 'test',
       },
